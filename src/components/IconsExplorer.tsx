@@ -1,33 +1,182 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ALL_ICONS, CATEGORIES, ICON_MAP } from "@/data/icons";
-import { IconCategory, IconItem } from "@/types/icon";
-import { buildCawClassSnippet, buildSvgString } from "@/lib/icon-utils";
+import { IconCategory, IconFillMode, IconItem } from "@/types/icon";
+import {
+  buildCawClassSnippet,
+  buildSvgString,
+  searchIcons,
+} from "@/lib/icon-utils";
 import { IconSvg } from "./IconSvg";
 import { IconInspectorModal } from "./IconInspectorModal";
 import { CdnDocsSection } from "./CdnDocsSection";
 
 type FilterCategory = "all" | IconCategory;
+type FilterStyle = "all" | IconFillMode;
+
+const STYLE_FILTERS: Array<{ id: FilterStyle; label: string }> = [
+  { id: "all", label: "All styles" },
+  { id: "stroke", label: "Stroke" },
+  { id: "fill", label: "Fill" },
+  { id: "brand", label: "Brand" },
+];
+
+const emptySubscribe = () => () => {};
+
+function useClientOrigin(): string {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => window.location.origin,
+    () => ""
+  );
+}
+
+interface IconCardProps {
+  icon: IconItem;
+  previewSize: number;
+  strokeWidth: number;
+  onSelect: (icon: IconItem) => void;
+  onCopySvg: (icon: IconItem) => void;
+  onCopyClass: (icon: IconItem) => void;
+}
+
+const IconCard = React.memo(function IconCard({
+  icon,
+  previewSize,
+  strokeWidth,
+  onSelect,
+  onCopySvg,
+  onCopyClass,
+}: IconCardProps) {
+  return (
+    <article className="icon-card group relative flex flex-col rounded-2xl border border-line bg-surface transition duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      {/* Subtle top-left micro label */}
+      {(icon.meta?.iso || icon.category === "bw-brands") && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3 top-2.5 z-10 font-mono text-xs font-medium text-muted"
+        >
+          {icon.meta?.iso ?? "BW"}
+        </span>
+      )}
+
+      {/* Primary card button (no nested interactive elements) */}
+      <button
+        type="button"
+        onClick={() => onSelect(icon)}
+        aria-label={`Inspect ${icon.name}`}
+        className="flex w-full flex-1 flex-col items-center justify-between rounded-2xl p-4 text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        <div className="flex h-20 w-full items-center justify-center overflow-hidden px-1 text-ink transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100">
+          <IconSvg
+            icon={icon}
+            size={previewSize}
+            strokeWidth={strokeWidth}
+            className="max-h-full max-w-full"
+          />
+        </div>
+
+        <div className="w-full pt-1">
+          <p className="truncate text-xs font-medium text-ink">{icon.name}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-muted">
+            {icon.slug}
+          </p>
+        </div>
+      </button>
+
+      {/* Sibling quick-copy actions (visible on hover AND keyboard focus-within) */}
+      <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+        <button
+          type="button"
+          title="Copy SVG"
+          aria-label={`Copy ${icon.name} SVG`}
+          onClick={() => onCopySvg(icon)}
+          className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-navy transition hover:bg-ink hover:text-canvas cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+        >
+          SVG
+        </button>
+        <button
+          type="button"
+          title="Copy HTML class"
+          aria-label={`Copy ${icon.name} HTML class`}
+          onClick={() => onCopyClass(icon)}
+          className="rounded-full bg-subtle px-2 py-0.5 font-mono text-xs font-medium text-navy transition hover:bg-ink hover:text-canvas cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+        >
+          &lt;i&gt;
+        </button>
+      </div>
+    </article>
+  );
+});
 
 export function IconsExplorer() {
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [activeCategory, setActiveCategory] = useState<FilterCategory>("all");
+  const [activeStyle, setActiveStyle] = useState<FilterStyle>("all");
   const [previewSize, setPreviewSize] = useState<number>(32);
+  const [gridStrokeWidth, setGridStrokeWidth] = useState<number>(1.8);
   const [selectedIcon, setSelectedIcon] = useState<IconItem | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [origin, setOrigin] = useState("");
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof document === "undefined") return false;
+    return document.documentElement.classList.contains("dark");
+  });
+
+  const origin = useClientOrigin();
   const searchRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      try {
+        localStorage.setItem("caw-theme", next ? "dark" : "light");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    setOrigin(window.location.origin);
-
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === "/" &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
-      ) {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+
+      if (e.key === "/" && !inEditable) {
         e.preventDefault();
         searchRef.current?.focus();
       }
@@ -36,43 +185,38 @@ export function IconsExplorer() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  function notify(message: string) {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === message ? null : prev));
-    }, 2000);
-  }
-
-  async function quickCopySvg(e: React.MouseEvent, icon: IconItem) {
-    e.stopPropagation();
-    const svg = buildSvgString(icon, { size: 24 });
-    await navigator.clipboard.writeText(svg);
-    notify(`Copied ${icon.name} SVG`);
-  }
-
-  async function quickCopyClass(e: React.MouseEvent, icon: IconItem) {
-    e.stopPropagation();
-    await navigator.clipboard.writeText(buildCawClassSnippet(icon));
-    notify(`Copied .caw-${icon.slug}`);
-  }
-
-  const filteredIcons = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return ALL_ICONS.filter((icon) => {
-      if (activeCategory !== "all" && icon.category !== activeCategory) {
-        return false;
+  const quickCopySvg = useCallback(
+    async (icon: IconItem) => {
+      try {
+        const svg = buildSvgString(icon, {
+          size: 24,
+          strokeWidth: icon.fillMode === "stroke" ? gridStrokeWidth : undefined,
+        });
+        await navigator.clipboard.writeText(svg);
+        notify(`Copied ${icon.name} SVG`);
+      } catch {
+        notify("Copy failed — open inspector to copy manually");
       }
-      if (!q) return true;
-      return (
-        icon.name.toLowerCase().includes(q) ||
-        icon.slug.toLowerCase().includes(q) ||
-        icon.tags.some((t) => t.toLowerCase().includes(q)) ||
-        icon.meta?.iso?.toLowerCase().includes(q) ||
-        icon.meta?.country?.toLowerCase().includes(q) ||
-        icon.meta?.brandProduct?.toLowerCase().includes(q)
-      );
-    });
-  }, [query, activeCategory]);
+    },
+    [gridStrokeWidth, notify]
+  );
+
+  const quickCopyClass = useCallback(
+    async (icon: IconItem) => {
+      try {
+        await navigator.clipboard.writeText(buildCawClassSnippet(icon));
+        notify(`Copied .caw-${icon.slug}`);
+      } catch {
+        notify("Copy failed — open inspector to copy manually");
+      }
+    },
+    [notify]
+  );
+
+  const filteredIcons = useMemo(
+    () => searchIcons(ALL_ICONS, deferredQuery, activeCategory, activeStyle),
+    [deferredQuery, activeCategory, activeStyle]
+  );
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: ALL_ICONS.length };
@@ -82,13 +226,35 @@ export function IconsExplorer() {
     return counts;
   }, []);
 
+  const jumpToCategory = (cat: FilterCategory) => {
+    setActiveCategory(cat);
+    setMobileMenuOpen(false);
+    document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
+  };
+
   const activeCategoryMeta = CATEGORIES.find((c) => c.id === activeCategory);
   const sarIcon = ICON_MAP["saudi-riyal"];
+  const searchIcon = ICON_MAP["search"];
+  const sunIcon = ICON_MAP["sun"];
+  const moonIcon = ICON_MAP["moon"];
   const cdnTag = `<link rel="stylesheet" href="${origin || "https://icons.caw.dev"}/cdn/caw-icons.css" />`;
 
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    activeCategory !== "all" ||
+    activeStyle !== "all";
+
   return (
-    <div className="min-h-screen flex flex-col bg-white text-ink">
-      {/* Floating 3-Pill Frosted Navbar (per .agent design system) */}
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
+      {/* Skip to content link for keyboard users */}
+      <a
+        href="#icon-grid"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to icons
+      </a>
+
+      {/* Floating 3-Pill Frosted Navbar */}
       <header className="fixed inset-x-0 top-4 sm:top-5 z-40 pointer-events-none">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           {/* Left Pill: CAW Brand */}
@@ -97,133 +263,251 @@ export function IconsExplorer() {
             onClick={(e) => {
               e.preventDefault();
               setActiveCategory("all");
+              setActiveStyle("all");
               setQuery("");
+              setMobileMenuOpen(false);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="pointer-events-auto flex h-11 items-center gap-2.5 rounded-full border border-slate-200/70 bg-white/85 px-4 shadow-xs backdrop-blur-md transition hover:bg-white"
+            className="pointer-events-auto flex h-11 items-center gap-2.5 rounded-full border border-line bg-surface/85 px-4 shadow-xs backdrop-blur-md transition hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <span className="font-mono text-xs font-semibold text-primary">
               &lt;/&gt;
             </span>
-            <span className="text-[13px] font-semibold tracking-tight text-ink">
+            <span className="text-sm font-semibold tracking-tight text-ink">
               CAW Icons
             </span>
           </a>
 
-          {/* Center Pill: Navigation */}
-          <nav className="pointer-events-auto hidden md:flex h-11 items-center gap-1 rounded-full border border-slate-200/70 bg-white/85 px-2 shadow-xs backdrop-blur-md">
+          {/* Center Pill: Desktop Navigation */}
+          <nav
+            aria-label="Primary"
+            className="pointer-events-auto hidden md:flex h-11 items-center gap-1 rounded-full border border-line bg-surface/85 px-2 shadow-xs backdrop-blur-md"
+          >
             <button
               type="button"
-              onClick={() => {
-                setActiveCategory("all");
-                document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] transition cursor-pointer ${
+              onClick={() => jumpToCategory("all")}
+              aria-pressed={activeCategory === "all"}
+              className={`rounded-full px-3.5 py-1.5 text-sm transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
                 activeCategory === "all"
-                  ? "font-semibold text-ink bg-ice"
-                  : "font-medium text-slate-600 hover:text-ink"
+                  ? "font-semibold text-ink bg-subtle"
+                  : "font-medium text-muted hover:text-ink"
               }`}
             >
               Icons
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveCategory("currencies");
-                document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] transition cursor-pointer ${
+              onClick={() => jumpToCategory("currencies")}
+              aria-pressed={activeCategory === "currencies"}
+              className={`rounded-full px-3.5 py-1.5 text-sm transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
                 activeCategory === "currencies"
-                  ? "font-semibold text-ink bg-ice"
-                  : "font-medium text-slate-600 hover:text-ink"
+                  ? "font-semibold text-ink bg-subtle"
+                  : "font-medium text-muted hover:text-ink"
               }`}
             >
               Currencies
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveCategory("bw-brands");
-                document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className={`rounded-full px-3.5 py-1.5 text-[13px] transition cursor-pointer ${
+              onClick={() => jumpToCategory("bw-brands")}
+              aria-pressed={activeCategory === "bw-brands"}
+              className={`rounded-full px-3.5 py-1.5 text-sm transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
                 activeCategory === "bw-brands"
-                  ? "font-semibold text-ink bg-ice"
-                  : "font-medium text-slate-600 hover:text-ink"
+                  ? "font-semibold text-ink bg-subtle"
+                  : "font-medium text-muted hover:text-ink"
               }`}
             >
               BW brands
             </button>
             <a
               href="#cdn-docs"
-              className="rounded-full px-3.5 py-1.5 text-[13px] font-medium text-slate-600 transition hover:text-ink"
+              className="rounded-full px-3.5 py-1.5 text-sm font-medium text-muted transition hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
             >
               CDN &amp; docs
             </a>
           </nav>
 
-          {/* Right Pill: API & Count */}
-          <div className="pointer-events-auto flex h-11 items-center gap-2 rounded-full border border-slate-200/70 bg-white/85 px-3 shadow-xs backdrop-blur-md">
+          {/* Right Pill: Theme Toggle, API, Count & Mobile Menu */}
+          <div className="pointer-events-auto flex h-11 items-center gap-1.5 rounded-full border border-line bg-surface/85 px-2.5 shadow-xs backdrop-blur-md">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              className="grid size-8 place-items-center rounded-full text-muted transition hover:bg-subtle hover:text-ink cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+            >
+              {darkMode && sunIcon ? (
+                <IconSvg icon={sunIcon} size={16} />
+              ) : moonIcon ? (
+                <IconSvg icon={moonIcon} size={16} />
+              ) : (
+                <span className="text-xs">{darkMode ? "L" : "D"}</span>
+              )}
+            </button>
+            <span className="h-4 w-px bg-line" aria-hidden="true" />
             <a
               href="/api/icons"
               target="_blank"
               rel="noreferrer"
-              className="px-2 text-[13px] font-medium text-slate-700 transition hover:text-primary"
+              className="hidden sm:inline-block px-2 text-xs font-medium text-muted transition hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
             >
               JSON API
             </a>
-            <span className="h-4 w-px bg-slate-200" />
-            <span className="pr-1 font-mono text-xs text-slate-500">
+            <span className="pr-1 font-mono text-xs text-muted">
               {ALL_ICONS.length}
             </span>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label="Toggle navigation menu"
+              className="grid size-8 place-items-center rounded-full text-muted transition hover:bg-subtle hover:text-ink md:hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                {mobileMenuOpen ? (
+                  <path d="M6 6L18 18M18 6L6 18" />
+                ) : (
+                  <path d="M4 7H20M4 12H20M4 17H20" />
+                )}
+              </svg>
+            </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Dropdown */}
+        {mobileMenuOpen && (
+          <nav
+            id="mobile-nav-drawer"
+            aria-label="Mobile navigation"
+            className="pointer-events-auto mx-4 mt-2 rounded-2xl border border-line bg-surface/95 p-2 shadow-lg backdrop-blur-md md:hidden"
+          >
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => jumpToCategory("all")}
+                className="rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-ink transition hover:bg-subtle cursor-pointer"
+              >
+                All Icons ({categoryCounts.all})
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToCategory("currencies")}
+                className="rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-ink transition hover:bg-subtle cursor-pointer"
+              >
+                Currencies ({categoryCounts.currencies})
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToCategory("bw-brands")}
+                className="rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-ink transition hover:bg-subtle cursor-pointer"
+              >
+                BW Brands ({categoryCounts["bw-brands"]})
+              </button>
+              <a
+                href="#cdn-docs"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink transition hover:bg-subtle"
+              >
+                CDN &amp; Docs
+              </a>
+              <a
+                href="/api/icons"
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-xl px-3.5 py-2.5 text-sm font-medium text-primary transition hover:bg-subtle"
+              >
+                JSON API ↗
+              </a>
+            </div>
+          </nav>
+        )}
       </header>
 
-      {/* Airy Minimalist Hero on Ice Sky Canvas */}
-      <section className="bg-ice pt-28 pb-16 sm:pt-36 sm:pb-24">
+      {/* Airy Minimalist Hero */}
+      <section className="bg-subtle pt-28 pb-16 sm:pt-36 sm:pb-24">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
-          <p className="text-xs font-medium tracking-wide text-slate-500">
+          <p className="text-xs font-medium tracking-wide text-muted">
             Open developer icon library · v1.0
           </p>
 
-          <h1 className="mx-auto mt-4 max-w-3xl text-[34px] sm:text-[48px] md:text-[52px] lg:text-[56px] font-medium tracking-tight leading-[1.12] text-ink">
+          <h1 className="mx-auto mt-4 max-w-3xl text-4xl sm:text-5xl lg:text-6xl font-medium tracking-tight leading-tight text-ink">
             Minimal SVG &amp; CDN icons,{" "}
             <span className="text-primary">ready for code.</span>
           </h1>
 
-          <p className="mx-auto mt-5 max-w-xl text-sm sm:text-base leading-relaxed text-slate-500">
-            Copy clean SVG, HTML classes, or React components. Featuring the
+          <p className="mx-auto mt-5 max-w-xl text-sm sm:text-base leading-relaxed text-muted">
+            Copy clean SVG, HTML classes, React or Vue components. Featuring the
             official 2025 Saudi Riyal symbol, global currencies, and BW brands.
           </p>
 
           {/* Signature Hero Search Bar */}
-          <div className="mx-auto mt-8 w-full max-w-[760px] rounded-2xl border border-slate-200/80 bg-white p-2 shadow-[0_12px_36px_rgba(15,53,74,0.08)]">
+          <div className="mx-auto mt-8 w-full max-w-3xl rounded-2xl border border-line bg-surface p-2 shadow-lg">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="relative flex-1 min-w-0">
-                <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400">
-                  <IconSvg icon={ICON_MAP["search"]} size={18} />
+                <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-muted">
+                  {searchIcon && <IconSvg icon={searchIcon} size={18} />}
                 </div>
                 <input
                   ref={searchRef}
-                  type="search"
+                  type="text"
+                  role="searchbox"
+                  aria-label="Search icons by name, ISO code, tag, or brand"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      if (query) {
+                        setQuery("");
+                      } else {
+                        searchRef.current?.blur();
+                      }
+                    }
+                  }}
                   placeholder="Search icons, ISO codes (SAR, AED, PKR, USD), or brands..."
-                  className="w-full rounded-xl bg-transparent py-2.5 pl-10 pr-10 text-sm text-ink placeholder:text-slate-400 focus:outline-hidden"
+                  className="w-full rounded-xl bg-transparent py-2.5 pl-10 pr-16 text-sm text-ink placeholder:text-muted focus:outline-hidden"
                 />
-                <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 hidden sm:inline-block rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                  /
-                </kbd>
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        searchRef.current?.focus();
+                      }}
+                      aria-label="Clear search"
+                      className="grid size-6 place-items-center rounded-full bg-subtle text-xs text-muted transition hover:text-ink cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                  <kbd className="pointer-events-none hidden sm:inline-block rounded-md border border-line bg-subtle px-1.5 py-0.5 font-mono text-xs text-muted">
+                    /
+                  </kbd>
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={async () => {
-                  await navigator.clipboard.writeText(cdnTag);
-                  notify("Copied CDN stylesheet tag");
+                  try {
+                    await navigator.clipboard.writeText(cdnTag);
+                    notify("Copied CDN stylesheet tag");
+                  } catch {
+                    notify("Copy failed");
+                  }
                 }}
-                className="inline-flex shrink-0 items-center justify-center rounded-full bg-black px-5 py-2.5 text-xs sm:text-sm font-medium text-white transition-colors duration-200 hover:bg-primary cursor-pointer"
+                className="inline-flex shrink-0 items-center justify-center rounded-full bg-obsidian px-5 py-2.5 text-xs sm:text-sm font-medium text-white transition-colors duration-200 hover:bg-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary dark:bg-primary dark:text-obsidian dark:hover:bg-primary-hover"
               >
                 Copy CDN link
               </button>
@@ -231,32 +515,26 @@ export function IconsExplorer() {
           </div>
 
           {/* Quiet Quick Jumps */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-muted">
             <button
               type="button"
               onClick={() => sarIcon && setSelectedIcon(sarIcon)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 font-medium text-ink transition hover:border-primary hover:text-primary cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 font-medium text-ink transition hover:border-primary hover:text-primary cursor-pointer"
             >
               {sarIcon && <IconSvg icon={sarIcon} size={14} />}
               Saudi Riyal (SAR)
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveCategory("currencies");
-                document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 font-medium text-slate-600 transition hover:border-slate-300 hover:text-ink cursor-pointer"
+              onClick={() => jumpToCategory("currencies")}
+              className="rounded-full border border-line bg-surface px-3.5 py-1.5 font-medium text-muted transition hover:border-primary/50 hover:text-ink cursor-pointer"
             >
               {categoryCounts["currencies"]} currencies
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveCategory("bw-brands");
-                document.getElementById("icon-grid")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 font-medium text-slate-600 transition hover:border-slate-300 hover:text-ink cursor-pointer"
+              onClick={() => jumpToCategory("bw-brands")}
+              className="rounded-full border border-line bg-surface px-3.5 py-1.5 font-medium text-muted transition hover:border-primary/50 hover:text-ink cursor-pointer"
             >
               {categoryCounts["bw-brands"]} BW brands
             </button>
@@ -264,13 +542,13 @@ export function IconsExplorer() {
         </div>
       </section>
 
-      {/* Main Icon Explorer on Pure White Canvas */}
-      <main id="icon-grid" className="flex-1 bg-white py-14 sm:py-20">
+      {/* Main Icon Explorer */}
+      <main id="icon-grid" className="flex-1 scroll-mt-24 bg-canvas py-14 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {/* Section Header + Controls */}
-          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-xl">
-              <span className="text-xs font-medium tracking-wide text-slate-500">
+              <span className="text-xs font-medium tracking-wide text-muted">
                 {activeCategory === "all"
                   ? "Complete collection"
                   : activeCategoryMeta?.label}
@@ -291,166 +569,184 @@ export function IconsExplorer() {
                 )}
               </h2>
               {activeCategoryMeta && (
-                <p className="mt-1.5 text-sm text-slate-500">
+                <p className="mt-1.5 text-sm text-muted">
                   {activeCategoryMeta.description}
                 </p>
               )}
             </div>
 
-            {/* Compact Size Selector */}
-            <div className="flex items-center gap-3 self-start md:self-auto">
-              <span className="text-xs text-slate-400">Preview</span>
-              <div className="inline-flex rounded-full bg-ice p-1">
-                {[24, 32, 40].map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setPreviewSize(sz)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                      previewSize === sz
-                        ? "bg-black text-white"
-                        : "text-slate-600 hover:text-ink"
-                    }`}
-                  >
-                    {sz}px
-                  </button>
-                ))}
+            {/* Grid Preview Controls: Size & Stroke */}
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Stroke Slider */}
+              <div className="flex items-center gap-2.5">
+                <label
+                  htmlFor="grid-stroke-slider"
+                  className="text-xs text-muted"
+                >
+                  Stroke
+                </label>
+                <input
+                  id="grid-stroke-slider"
+                  type="range"
+                  min={1.2}
+                  max={2.4}
+                  step={0.1}
+                  value={gridStrokeWidth}
+                  onChange={(e) => setGridStrokeWidth(Number(e.target.value))}
+                  className="w-24 accent-primary cursor-pointer"
+                />
+                <span className="w-7 font-mono text-xs text-ink">
+                  {gridStrokeWidth.toFixed(1)}
+                </span>
+              </div>
+
+              {/* Preview Size Selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted">Size</span>
+                <div className="inline-flex rounded-full bg-subtle p-1">
+                  {[20, 24, 32, 40].map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      aria-pressed={previewSize === sz}
+                      onClick={() => setPreviewSize(sz)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                        previewSize === sz
+                          ? "bg-ink text-canvas"
+                          : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {sz}px
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Category Filter Pills */}
-          <div className="mt-8 flex items-center gap-2 overflow-x-auto pb-2 [scrollbar-width:none]">
-            <button
-              type="button"
-              onClick={() => setActiveCategory("all")}
-              className={`shrink-0 rounded-full px-4 py-2 text-xs font-medium transition cursor-pointer ${
-                activeCategory === "all"
-                  ? "bg-black text-white"
-                  : "bg-ice text-slate-600 hover:text-ink"
-              }`}
-            >
-              All ({categoryCounts.all})
-            </button>
-            {CATEGORIES.map((cat) => (
+          {/* Category + Style Filter Row */}
+          <div className="mt-8 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
               <button
-                key={cat.id}
                 type="button"
-                onClick={() => setActiveCategory(cat.id)}
+                aria-pressed={activeCategory === "all"}
+                onClick={() => setActiveCategory("all")}
                 className={`shrink-0 rounded-full px-4 py-2 text-xs font-medium transition cursor-pointer ${
-                  activeCategory === cat.id
-                    ? "bg-black text-white"
-                    : "bg-ice text-slate-600 hover:text-ink"
+                  activeCategory === "all"
+                    ? "bg-ink text-canvas"
+                    : "bg-subtle text-muted hover:text-ink"
                 }`}
               >
-                {cat.label} ({categoryCounts[cat.id]})
+                All ({categoryCounts.all})
               </button>
-            ))}
+              {CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  aria-pressed={activeCategory === cat.id}
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`shrink-0 rounded-full px-4 py-2 text-xs font-medium transition cursor-pointer ${
+                    activeCategory === cat.id
+                      ? "bg-ink text-canvas"
+                      : "bg-subtle text-muted hover:text-ink"
+                  }`}
+                >
+                  {cat.label} ({categoryCounts[cat.id]})
+                </button>
+              ))}
+            </div>
+
+            {/* Style / fillMode filter */}
+            <div className="inline-flex shrink-0 self-start rounded-full border border-line bg-surface p-1 lg:self-auto">
+              {STYLE_FILTERS.map((style) => (
+                <button
+                  key={style.id}
+                  type="button"
+                  aria-pressed={activeStyle === style.id}
+                  onClick={() => setActiveStyle(style.id)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                    activeStyle === style.id
+                      ? "bg-primary text-white dark:text-obsidian"
+                      : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {style.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Result Line */}
-          <div className="mt-6 mb-5 flex items-center justify-between text-xs text-slate-400">
+          <div className="mt-6 mb-5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>
-              {filteredIcons.length} {filteredIcons.length === 1 ? "icon" : "icons"}
+              {filteredIcons.length}{" "}
+              {filteredIcons.length === 1 ? "icon" : "icons"}
               {query ? ` for "${query}"` : ""}
+              {activeStyle !== "all" ? ` · ${activeStyle}` : ""}
             </span>
-            <span>Click any icon to inspect or copy</span>
+            <div className="flex items-center gap-3">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setActiveCategory("all");
+                    setActiveStyle("all");
+                  }}
+                  className="font-medium text-primary hover:underline cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              )}
+              <span>Click any icon to inspect or copy</span>
+            </div>
           </div>
 
-          {/* Minimalist Icon Grid */}
+          {/* Icon Grid */}
           {filteredIcons.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-3xl border border-slate-200/70 bg-ice/50 py-16 text-center">
+            <div className="flex flex-col items-center justify-center rounded-3xl border border-line bg-subtle py-16 px-4 text-center">
               <p className="text-sm font-medium text-ink">
-                No icons match &ldquo;{query}&rdquo;
+                No icons match {query ? `"${query}"` : "the selected filters"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Try searching SAR, AED, PKR, empire, hotwheels, or wallet.
+              <p className="mt-1 text-xs text-muted">
+                Try searching SAR, AED, PKR, empire, hotwheels, gear, or wallet.
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setQuery("");
                   setActiveCategory("all");
+                  setActiveStyle("all");
                 }}
-                className="mt-5 rounded-full bg-black px-5 py-2 text-xs font-medium text-white transition-colors hover:bg-primary cursor-pointer"
+                className="mt-5 rounded-full bg-ink px-5 py-2 text-xs font-medium text-canvas transition-colors hover:bg-primary hover:text-white cursor-pointer"
               >
                 Reset filters
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
               {filteredIcons.map((icon) => (
-                <div
+                <IconCard
                   key={icon.slug}
-                  onClick={() => setSelectedIcon(icon)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedIcon(icon);
-                    }
-                  }}
-                  className="group relative flex flex-col items-center justify-between rounded-2xl border border-slate-200/70 bg-white p-4 text-center transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  {/* Subtle top-left micro label */}
-                  {(icon.meta?.iso || icon.category === "bw-brands") && (
-                    <span className="absolute left-3 top-2.5 font-mono text-[10px] font-medium text-slate-400">
-                      {icon.meta?.iso ?? "BW"}
-                    </span>
-                  )}
-
-                  {/* Quiet hover-only copy actions */}
-                  <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-                    <button
-                      type="button"
-                      title="Copy SVG"
-                      onClick={(e) => quickCopySvg(e, icon)}
-                      className="rounded-full bg-ice px-2 py-0.5 text-[10px] font-medium text-navy transition hover:bg-black hover:text-white cursor-pointer"
-                    >
-                      SVG
-                    </button>
-                    <button
-                      type="button"
-                      title="Copy HTML class"
-                      onClick={(e) => quickCopyClass(e, icon)}
-                      className="rounded-full bg-ice px-2 py-0.5 font-mono text-[10px] font-medium text-navy transition hover:bg-black hover:text-white cursor-pointer"
-                    >
-                      &lt;i&gt;
-                    </button>
-                  </div>
-
-                  {/* Icon Stage */}
-                  <div className="flex h-20 w-full items-center justify-center overflow-hidden px-1 text-ink transition-transform duration-200 group-hover:scale-105">
-                    <IconSvg
-                      icon={icon}
-                      size={previewSize}
-                      className="max-w-full max-h-full"
-                    />
-                  </div>
-
-                  {/* Minimal Label */}
-                  <div className="w-full pt-1">
-                    <p className="truncate text-xs font-medium text-ink">
-                      {icon.name}
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
-                      {icon.slug}
-                    </p>
-                  </div>
-                </div>
+                  icon={icon}
+                  previewSize={previewSize}
+                  strokeWidth={gridStrokeWidth}
+                  onSelect={setSelectedIcon}
+                  onCopySvg={quickCopySvg}
+                  onCopyClass={quickCopyClass}
+                />
               ))}
             </div>
           )}
         </div>
       </main>
 
-      {/* CDN & Docs Section on Ice Sky Canvas */}
+      {/* CDN & Docs Section */}
       <CdnDocsSection origin={origin} onNotify={notify} />
 
       {/* Framed Minimal Obsidian Footer */}
-      <footer className="bg-white px-4 pb-6 pt-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl rounded-3xl bg-obsidian px-6 py-8 text-white sm:px-10">
+      <footer className="bg-canvas px-4 pb-6 pt-6 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-7xl rounded-3xl border border-line/20 bg-obsidian px-6 py-8 text-white sm:px-10">
           <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
             <div>
               <div className="flex items-center gap-2">
@@ -495,13 +791,26 @@ export function IconsExplorer() {
       <IconInspectorModal
         icon={selectedIcon}
         origin={origin}
+        initialStrokeWidth={gridStrokeWidth}
         onClose={() => setSelectedIcon(null)}
         onNotify={notify}
+        onSelectTag={(tag) => {
+          setQuery(tag);
+          setActiveCategory("all");
+          setSelectedIcon(null);
+          document
+            .getElementById("icon-grid")
+            ?.scrollIntoView({ behavior: "smooth" });
+        }}
       />
 
-      {/* Minimal Toast */}
+      {/* Accessible Live Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-obsidian px-4 py-2 text-xs font-medium text-white shadow-lg">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 rounded-full bg-obsidian px-4 py-2 text-xs font-medium text-white shadow-lg ring-1 ring-white/10"
+        >
           {toast}
         </div>
       )}

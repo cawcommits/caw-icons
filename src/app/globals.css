@@ -1,14 +1,49 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --caw-primary: #01ACED;
+  --caw-primary-hover: #0092C9;
+  --caw-navy: #0F354A;
+  --caw-canvas: #FFFFFF;
+  --caw-surface: #FFFFFF;
+  --caw-subtle: #F1F7FD;
+  --caw-cloud: #FAFCFF;
+  --caw-ink: #111827;
+  --caw-muted: #475569;
+  --caw-line: #E2E8F0;
+  --caw-obsidian: #050505;
+}
+
+.dark {
+  --caw-primary: #38BDF8;
+  --caw-primary-hover: #0EA5E9;
+  --caw-navy: #E0F2FE;
+  --caw-canvas: #090D16;
+  --caw-surface: #111827;
+  --caw-subtle: #0F172A;
+  --caw-cloud: #0B1220;
+  --caw-ink: #F8FAFC;
+  --caw-muted: #94A3B8;
+  --caw-line: #1E293B;
+  --caw-obsidian: #020617;
+}
+
 @theme {
-  --color-primary: #01ACED;
-  --color-primary-hover: #0092C9;
-  --color-navy: #0F354A;
-  --color-ink: #111827;
-  --color-obsidian: #050505;
-  --color-ice: #F1F7FD;
-  --color-cloud: #FAFCFF;
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --color-primary: var(--caw-primary);
+  --color-primary-hover: var(--caw-primary-hover);
+  --color-navy: var(--caw-navy);
+  --color-canvas: var(--caw-canvas);
+  --color-surface: var(--caw-surface);
+  --color-subtle: var(--caw-subtle);
+  --color-ice: var(--caw-subtle);
+  --color-cloud: var(--caw-cloud);
+  --color-ink: var(--caw-ink);
+  --color-muted: var(--caw-muted);
+  --color-line: var(--caw-line);
+  --color-obsidian: var(--caw-obsidian);
+  --font-sans: var(--font-instrument-sans), "Instrument Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -16,21 +51,43 @@ html {
   scroll-behavior: smooth;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 /* iOS Safari input zoom guard */
 @media (max-width: 767px) {
-  input:not([type="checkbox"]):not([type="radio"]),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
   textarea {
     font-size: 16px !important;
   }
 }
 
+/* Browser-native offscreen rendering optimization for large icon grids */
+.icon-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}
+
 .checkerboard {
+  background-color: #ffffff;
   background-image:
-    linear-gradient(45deg, rgba(15, 53, 74, 0.05) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(15, 53, 74, 0.05) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(15, 53, 74, 0.05) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(15, 53, 74, 0.05) 75%);
+    linear-gradient(45deg, rgba(15, 53, 74, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(15, 53, 74, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(15, 53, 74, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(15, 53, 74, 0.08) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.dark .checkerboard {
+  background-color: #0f172a;
+  background-image:
+    linear-gradient(45deg, rgba(248, 250, 252, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(248, 250, 252, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(248, 250, 252, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(248, 250, 252, 0.08) 75%);
 }
