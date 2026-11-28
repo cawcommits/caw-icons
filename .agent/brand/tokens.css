@@ -1,0 +1,70 @@
+/* Zone Tourism — brand tokens (reference; source of truth: BRAND.md) */
+
+@theme {
+  --color-primary: #01ACED;
+  --color-primary-hover: #0092c9;
+  --font-anton: var(--font-anton), "Anton", Impact, sans-serif;
+  --font-bebas: var(--font-bebas), "Bebas Neue", Impact, sans-serif;
+}
+
+:root {
+  /* core */
+  --primary: #01ACED;
+  --primary-hover: #0092C9;
+  --navy: #0F354A;
+  --background: #5EB0D8;
+  --foreground: #111827;
+  --marquee-cyan: #25A7DF;
+  --hero-horizon: linear-gradient(#1B3B5F, #244E7E, #183454);
+
+  /* logo vector */
+  --logo-cyan: #26A8E0;
+  --logo-cyan-deep: #0E8DC2;
+  --globe-cobalt: #1962A0;
+  --globe-highlight: #76C0E1;
+  --swoosh-silver: #A5A5AA;
+  --wordmark-outline: #231F20;
+
+  /* surfaces */
+  --ice-sky: #F1F7FD;
+  --sky-gradient: linear-gradient(#F1F7FD, #E9F3FA, #F5FAFD);
+  --cloud-tint: #FAFCFF;
+  --sky-tint: #EBF7FD;
+  --slate-panel: #F8FAFC;
+  --ticket-paper: #F3F4F6;
+  --border: #E2E8F0;
+  --muted: #94A3B8;
+  --body-slate: #64748B;
+  --midnight: #0F172A;
+  --obsidian: #050505;
+  --dark-input: #18191E;
+
+  /* actions & status */
+  --whatsapp: #25D366;
+  --whatsapp-hover: #20BA59;
+  --success: #10B981;
+  --warning: #F59E0B;
+  --danger: #E11D48;
+  --info: #2563EB;
+  --embassy-review: #9333EA;
+
+  /* typography */
+  --font-ui: var(--font-instrument-sans), "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* radius */
+  --radius-pill: 9999px;
+  --radius-feature: 24px;   /* up to 32px */
+  --radius-hero: 20px;
+  --radius-control: 16px;   /* rounded-2xl */
+  --radius-button: 12px;    /* rounded-xl */
+  --radius-input: 8px;      /* rounded-lg */
+}
+
+/* iOS Safari zoom guard — keep */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

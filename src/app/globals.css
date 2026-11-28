@@ -1,9 +1,14 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
-@theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+@theme {
+  --color-primary: #01ACED;
+  --color-primary-hover: #0092C9;
+  --color-navy: #0F354A;
+  --color-ink: #111827;
+  --color-obsidian: #050505;
+  --color-ice: #F1F7FD;
+  --color-cloud: #FAFCFF;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
@@ -11,12 +16,21 @@ html {
   scroll-behavior: smooth;
 }
 
+/* iOS Safari input zoom guard */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 .checkerboard {
   background-image:
-    linear-gradient(45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(148, 163, 184, 0.16) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.16) 75%);
+    linear-gradient(45deg, rgba(15, 53, 74, 0.05) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(15, 53, 74, 0.05) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(15, 53, 74, 0.05) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(15, 53, 74, 0.05) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
