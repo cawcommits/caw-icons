@@ -1,4 +1,4 @@
-import { IconItem } from "@/types/icon";
+import { IconCategory, IconFillMode, IconItem } from "@/types/icon";
 
 export interface SvgBuildOptions {
   size?: number;
@@ -69,9 +69,9 @@ export function buildCdnSnippet(origin: string, icon: IconItem): string {
 <link rel="stylesheet" href="${base}/cdn/caw-icons.css" />
 
 <!-- 2. Use anywhere with Bootstrap Icons or Font Awesome syntax -->
-<i class="caw caw-${icon.slug}"></i>
+<i class="caw caw-${icon.slug}" aria-hidden="true"></i>
 <!-- or Font Awesome syntax -->
-<i class="fa-caw fa-${icon.slug}"></i>`;
+<i class="fa-caw fa-${icon.slug}" aria-hidden="true"></i>`;
 }
 
 /**
@@ -85,7 +85,11 @@ export function buildImgSnippet(origin: string, icon: IconItem): string {
 /**
  * Clean React / Next.js JSX component snippet
  */
-export function buildReactSnippet(icon: IconItem): string {
+export function buildReactSnippet(
+  icon: IconItem,
+  options: Pick<SvgBuildOptions, "color" | "strokeWidth"> = {}
+): string {
+  const { color, strokeWidth = 1.8 } = options;
   const componentName =
     icon.slug
       .split("-")
@@ -93,7 +97,7 @@ export function buildReactSnippet(icon: IconItem): string {
       .join("") + "Icon";
 
   const viewBox = icon.viewBox ?? "0 0 24 24";
-  const jsxInner = icon.svgContent
+  let jsxInner = icon.svgContent
     .trim()
     .replaceAll("stroke-width=", "strokeWidth=")
     .replaceAll("stroke-linecap=", "strokeLinecap=")
@@ -112,11 +116,16 @@ export function buildReactSnippet(icon: IconItem): string {
     .replaceAll("font-style=", "fontStyle=")
     .replaceAll("letter-spacing=", "letterSpacing=");
 
+  if (color && icon.fillMode !== "brand") {
+    jsxInner = jsxInner.replaceAll("currentColor", color);
+  }
+
+  const strokeColor = color ?? "currentColor";
   const baseProps =
     icon.fillMode === "stroke"
-      ? `fill="none"\n      stroke="currentColor"\n      strokeWidth={1.8}\n      strokeLinecap="round"\n      strokeLinejoin="round"`
+      ? `fill="none"\n      stroke="${strokeColor}"\n      strokeWidth={${strokeWidth}}\n      strokeLinecap="round"\n      strokeLinejoin="round"`
       : icon.fillMode === "fill"
-        ? `fill="currentColor"`
+        ? `fill="${strokeColor}"`
         : `fill="none"`;
 
   return `import type { SVGProps } from "react";
@@ -128,12 +137,127 @@ export function ${componentName}(props: SVGProps<SVGSVGElement>) {
       height="1em"
       viewBox="${viewBox}"
       ${baseProps}
+      aria-hidden="true"
       {...props}
     >
       ${jsxInner}
     </svg>
   );
 }`;
+}
+
+/**
+ * Clean Vue 3 Single-File Component snippet
+ */
+export function buildVueSnippet(
+  icon: IconItem,
+  options: Pick<SvgBuildOptions, "color" | "strokeWidth"> = {}
+): string {
+  const { color, strokeWidth = 1.8 } = options;
+  const viewBox = icon.viewBox ?? "0 0 24 24";
+  let inner = icon.svgContent.trim();
+  if (color && icon.fillMode !== "brand") {
+    inner = inner.replaceAll("currentColor", color);
+  }
+
+  const strokeColor = color ?? "currentColor";
+  const baseAttrs =
+    icon.fillMode === "stroke"
+      ? `fill="none"\n    stroke="${strokeColor}"\n    stroke-width="${strokeWidth}"\n    stroke-linecap="round"\n    stroke-linejoin="round"`
+      : icon.fillMode === "fill"
+        ? `fill="${strokeColor}"`
+        : `fill="none"`;
+
+  return `<template>
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    height="1em"
+    viewBox="${viewBox}"
+    ${baseAttrs}
+    aria-hidden="true"
+  >
+    ${inner}
+  </svg>
+</template>`;
+}
+
+/**
+ * Checks whether `needle` is an ordered subsequence of `haystack` (lightweight fuzzy match).
+ */
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (needle.length < 3) return false;
+  let i = 0;
+  for (let j = 0; j < haystack.length && i < needle.length; j++) {
+    if (haystack[j] === needle[i]) i++;
+  }
+  return i === needle.length;
+}
+
+/**
+ * Weighted fuzzy & multi-token icon search.
+ */
+export function searchIcons(
+  icons: IconItem[],
+  query: string,
+  category: "all" | IconCategory = "all",
+  fillMode: "all" | IconFillMode = "all"
+): IconItem[] {
+  const filteredByFacets = icons.filter((icon) => {
+    if (category !== "all" && icon.category !== category) return false;
+    if (fillMode !== "all" && icon.fillMode !== fillMode) return false;
+    return true;
+  });
+
+  const q = query.trim().toLowerCase();
+  if (!q) return filteredByFacets;
+
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const scored: Array<{ icon: IconItem; score: number }> = [];
+
+  for (const icon of filteredByFacets) {
+    const slug = icon.slug.toLowerCase();
+    const name = icon.name.toLowerCase();
+    const iso = icon.meta?.iso?.toLowerCase() ?? "";
+    const country = icon.meta?.country?.toLowerCase() ?? "";
+    const brandProduct = icon.meta?.brandProduct?.toLowerCase() ?? "";
+    const tags = icon.tags.map((t) => t.toLowerCase());
+    const combined = `${slug} ${name} ${iso} ${country} ${brandProduct} ${tags.join(" ")}`;
+
+    let score = 0;
+
+    if (slug === q || iso === q) {
+      score = 100;
+    } else if (slug.startsWith(q) || name.startsWith(q) || iso.startsWith(q)) {
+      score = 80;
+    } else if (
+      name.includes(q) ||
+      slug.includes(q) ||
+      iso.includes(q) ||
+      country.includes(q) ||
+      brandProduct.includes(q) ||
+      tags.some((t) => t.includes(q))
+    ) {
+      score = 60;
+    } else if (
+      tokens.length > 1 &&
+      tokens.every((tok) => combined.includes(tok))
+    ) {
+      score = 50;
+    } else if (
+      isSubsequence(q, slug.replace(/-/g, "")) ||
+      isSubsequence(q, name.replace(/\s+/g, "")) ||
+      tags.some((t) => isSubsequence(q, t))
+    ) {
+      score = 25;
+    }
+
+    if (score > 0) {
+      scored.push({ icon, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.map((entry) => entry.icon);
 }
 
 /**

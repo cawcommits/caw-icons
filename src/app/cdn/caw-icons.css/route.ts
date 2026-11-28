@@ -2,10 +2,10 @@ import { NextResponse } from "next/server";
 import { ALL_ICONS } from "@/data/icons";
 import { generateCdnCss } from "@/lib/icon-utils";
 
-export async function GET() {
-  const css = generateCdnCss(ALL_ICONS);
+const CACHED_CDN_CSS = generateCdnCss(ALL_ICONS);
 
-  return new NextResponse(css, {
+export async function GET() {
+  return new NextResponse(CACHED_CDN_CSS, {
     status: 200,
     headers: {
       "Content-Type": "text/css; charset=utf-8",

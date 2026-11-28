@@ -11,7 +11,7 @@ interface IconSvgProps {
   className?: string;
 }
 
-export function IconSvg({
+export const IconSvg = React.memo(function IconSvg({
   icon,
   size = 24,
   color,
@@ -53,6 +53,7 @@ export function IconSvg({
         strokeLinejoin="round"
         className={className}
         aria-hidden="true"
+        focusable="false"
         dangerouslySetInnerHTML={{ __html: content }}
       />
     );
@@ -69,6 +70,7 @@ export function IconSvg({
         fill={color ?? "currentColor"}
         className={className}
         aria-hidden="true"
+        focusable="false"
         dangerouslySetInnerHTML={{ __html: content }}
       />
     );
@@ -84,7 +86,8 @@ export function IconSvg({
       fill="none"
       className={className}
       aria-hidden="true"
+      focusable="false"
       dangerouslySetInnerHTML={{ __html: content }}
     />
   );
-}
+});
